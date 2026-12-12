@@ -13,7 +13,7 @@ import shlex
 import struct
 import subprocess
 
-from pad_device_identity import LOCK, bound_serial
+from pad_device_identity import LOCK, accepted_models, local_serial
 from pad_device_lease import LOCK_FD_ENV, inherited_lease
 
 
@@ -119,7 +119,9 @@ def capture_problem(name, data, output):
 
 
 def survey(output, lock, root_read_only=False):
-    serial = bound_serial("adb")
+    # This SKU publishes no readable ro.serialno, so the binding may be empty
+    # and the single authorized ADB device supplies the transport serial.
+    serial = local_serial("adb")
     # Check the actual target before reading board inputs; never discover a replacement.
     properties = {}
     for key in PROPERTIES:
@@ -127,8 +129,8 @@ def survey(output, lock, root_read_only=False):
         if result.returncode:
             raise RuntimeError(f"cannot read {key} from the bound tablet")
         properties[key] = result.stdout.decode(errors="replace").strip()
-    if (properties["ro.product.model"], properties["ro.soc.model"]) != ("OPD2404", "SM8650"):
-        raise RuntimeError("bound device is not the expected OPD2404 / SM8650 tablet")
+    if properties["ro.product.model"] not in accepted_models() or properties["ro.soc.model"] != "SM8650":
+        raise RuntimeError("bound device is not an accepted SM8650 tablet")
 
     output.mkdir(parents=True, exist_ok=False)
     records = []
