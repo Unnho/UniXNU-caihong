@@ -79,7 +79,13 @@ gMemoryDescriptor[] = {
   {"PadRam09",           0x880000000, 0x02F700000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
   {"PadRam10",           0x8B0000000, 0x005F00000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
   {"PadRam11",           0x8C0000000, 0x140000000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
+#if defined(PAD_RAM_12G) && PAD_RAM_12G
+  // 12 GB variant: the high DRAM window ends at 0xB00000000, so the last
+  // contiguous bank is 4 GiB instead of the 16 GB board's 8 GiB.
+  {"PadRam12",           0xA00000000, 0x100000000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
+#else
   {"PadRam12",           0xA00000000, 0x200000000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
+#endif
 #endif
 
   // Other Memory Regions
