@@ -7,12 +7,19 @@ base=/data/adb/caihong-remote-boot
 recovery=/dev/block/sde28
 misc=/dev/block/sda3
 boot=/dev/block/sda15
+rootpart=/dev/block/sda16
+datapart=/dev/block/sda17
 stock=329fe065b099d1072c8425e572699f3fba6c2fca26c29bbf8a0753808646ee66
 fail() { echo "caihong: $*" >&2; exit 1; }
 digest() { sha256sum "$1" | cut -d ' ' -f 1; }
 verified() { [ "$(digest "$1")" = "$2" ] || fail "SHA-256 mismatch on $1"; }
 
-[ "$(getprop ro.serialno)" = e04f9d16 ] && [ "$(getprop ro.product.model)" = OPD2404 ] || fail 'wrong tablet'
+# The caller binds the exact serial and model (scripts/pad_remote_boot.py); this
+# script only has to refuse a non-SM8650 board in case it is run by hand.
+case "$(getprop ro.soc.model)$(getprop ro.board.platform)" in
+    *8650*|*pineapple*) ;;
+    *) fail 'wrong tablet (SM8650 required)' ;;
+esac
 [ "$(getprop ro.boot.slot_suffix)" = _a ] && [ "$(getprop ro.boot.flash.locked)" = 0 ] || fail 'stock unlocked slot A required'
 [ "$(readlink -f /dev/block/by-name/recovery_a)" = "$recovery" ] && [ "$(blockdev --getsize64 "$recovery")" = 104857600 ] &&
     [ "$(cat /sys/class/block/sde28/start)" = 3003440 ] || fail 'wrong recovery geometry'
@@ -64,8 +71,17 @@ case "$stage" in "$base"/upload-*) ;; *) fail 'invalid upload path' ;; esac
 [ "$(dirname "$stage")" = "$base" ] || fail 'invalid upload directory'
 expected=$3
 launcher=${4:-}
-[ "$(readlink -f /dev/block/by-name/unixnu-boot)" = "$boot" ] && [ "$(blockdev --getsize64 "$boot")" = 1073741824 ] &&
-    [ "$(cat /sys/class/block/sda15/start)" = 361142272 ] && [ -z "$(ls /sys/class/block/sda15/holders)" ] || fail 'wrong macOS Boot geometry'
+# 70 GiB layout: 1 GiB Boot + 17 GiB Root + 52 GiB Data. The absolute LBAs come
+# from this unit's own GPT, so only the neighbour offsets are pinned here
+# (512-byte units: 1 GiB = 2097152, 17 GiB = 35651584).
+[ "$(readlink -f /dev/block/by-name/unixnu-boot)" = "$boot" ] &&
+    [ "$(readlink -f /dev/block/by-name/unixnu-root)" = "$rootpart" ] &&
+    [ "$(readlink -f /dev/block/by-name/unixnu-data)" = "$datapart" ] &&
+    [ "$(blockdev --getsize64 "$boot")" = 1073741824 ] &&
+    [ "$(blockdev --getsize64 "$datapart")" = 55834574848 ] &&
+    [ "$(cat /sys/class/block/sda16/start)" = "$(( $(cat /sys/class/block/sda15/start) + 2097152 ))" ] &&
+    [ "$(cat /sys/class/block/sda17/start)" = "$(( $(cat /sys/class/block/sda16/start) + 35651584 ))" ] &&
+    [ -z "$(ls /sys/class/block/sda15/holders)" ] || fail 'wrong macOS Boot geometry'
 dev=$(cat /sys/class/block/sda15/dev)
 [ -z "$(awk -v dev="$dev" '$3 == dev { print }' /proc/self/mountinfo)" ] || fail 'macOS Boot is mounted'
 [ "$(cat /sys/class/power_supply/battery/capacity)" -ge 10 ] || fail 'charge the tablet before flashing'
