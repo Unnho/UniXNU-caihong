@@ -33,7 +33,8 @@ with tempfile.TemporaryDirectory(dir=storage, prefix=".userdata-build-") as dire
     target = destination / image.name
     # A generic unbound flash command is not an executable installation plan.
     result.pop("flash_command", None)
-    result.update(image=str(target.relative_to(ROOT)), device="OPD2404", adb_serial="e04f9d16",
+    binding = json.loads((ROOT / "device.json").read_text())
+    result.update(image=str(target.relative_to(ROOT)), device=binding["label"], adb_serial=binding["adb_serial"],
                   installation_authorized=False, device_writes_performed=False,
                   fastboot_serial_verified=False, android_userdata_preserved_so_far=True,
                   installation_effect="Writing this image to userdata would replace Android userdata.")
