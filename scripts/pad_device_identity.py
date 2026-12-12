@@ -33,3 +33,24 @@ def bound_serial(transport):
     if not serial:
         raise RuntimeError(f"tablet {transport} serial has not been identified")
     return validate_serial(serial, identity)
+
+
+def local_serial(transport="adb", executable="adb"):
+    """The bound serial, or the single authorized ADB device when unbound."""
+    identity = load_identity()
+    serial = (identity.get(f"{transport}_serial") or "").strip()
+    if serial:
+        return validate_serial(serial, identity)
+    import subprocess
+    result = subprocess.run([executable, "devices"], check=True, capture_output=True, text=True)
+    found = [row.split()[0] for row in result.stdout.splitlines()[1:] if row.strip()]
+    if len(found) != 1:
+        raise RuntimeError(f"connect exactly one ADB device, or bind {transport}_serial in device.json")
+    return validate_serial(found[0], identity)
+
+
+def accepted_models(identity=None):
+    """Every model string this project will operate on (SAM/CN SKU names)."""
+    identity = identity or load_identity()
+    models = [identity.get("label", "")] + list(identity.get("accepted_models", []))
+    return tuple(model for model in dict.fromkeys(models) if model)
