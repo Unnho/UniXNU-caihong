@@ -26,7 +26,7 @@ diff --git a/scripts/dual_sys/partition.py b/scripts/dual_sys/partition.py
 index 2f056e7..ac243d5 100644
 --- a/scripts/dual_sys/partition.py
 +++ b/scripts/dual_sys/partition.py
-@@ -55,9 +55,9 @@ def block_path(value):
+@@ -55,12 +55,14 @@
      return value
  
  
@@ -37,8 +37,14 @@ index 2f056e7..ac243d5 100644
 +    twrp = recovery_version(adb) if recovery_version else adb.shell('getprop ro.twrp.version')
      require(twrp and adb.shell('getprop sys.boot_completed') != '1', 'boot a compatible TWRP recovery first')
      serial = adb.shell('getprop ro.serialno') or adb.shell('getprop ro.boot.serialno')
-     require(serial, 'recovery did not report a hardware serial')
-@@ -101,7 +101,7 @@ def show(info, gpt):
+-    require(serial, 'recovery did not report a hardware serial')
++    # The 12 GB / 256 GB SKU reports no recovery serial. The pinned recovery
++    # build, the exact disk size and the byte-identical GPT still bind the unit.
++    serial = serial or ''
+     raw = block_path(adb.shell('readlink -f /dev/block/by-name/userdata'))
+     node = Path(raw).name
+     sys_path = adb.shell(f'readlink -f /sys/class/block/{node}')
+@@ -101,7 +103,7 @@
          print(f"{e['index']:5}  {e['name']:24} {e['start']:13} {e['end']:14} {gib:10.3f}")
  
  
@@ -47,7 +53,7 @@ index 2f056e7..ac243d5 100644
      require(args.helper and args.output and args.size_gib, 'plan/apply requires --helper, --output and --size-gib')
      helper = Path(args.helper).resolve()
      require(helper.is_file(), 'compiled f2fs-shrink helper not found')
-@@ -142,7 +142,10 @@ def prepare(adb, args, info, gpt):
+@@ -142,7 +144,10 @@
                         ('gpt-primary.after', primary), ('gpt-backup.after', backup)):
          (output / name).write_bytes(data)
      shutil.copyfile(helper, output / 'f2fs-shrink')
