@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
 // Included by this board's build of ShengUfs, after the unchanged transport.
-static constexpr uint64_t kPadBootBlocks = 262144;
-static constexpr uint64_t kPadRootBlocks = 4456448;
-static constexpr uint64_t kPadMinDataBlocks = 21495808;
-static constexpr uint64_t kPadDataLast = 123785983;
+static constexpr uint64_t kPadBootBlocks = 262144;      // 1 GiB at 4096-byte LBAs
+static constexpr uint64_t kPadRootBlocks = 4456448;     // 17 GiB
+static constexpr uint64_t kPadMinDataBlocks = 13631488; // 52 GiB (70 GiB total layout)
+// The target disk size differs between storage variants, so the accepted end is
+// the one parsed from the reviewed unixnu-data GPT entry. Zero keeps the chain
+// check below but does not pin an author-specific last LBA.
+static constexpr uint64_t kPadDataLast = 0;
 
 // Zero-copy pipelined PRD DMA path directly from IOMemoryDescriptor physical segments.
 // Returns blocks completed (> 0) on success, 0 if the buffer cannot use zero-copy
@@ -478,7 +481,8 @@ extern "C" bool native_ufs_pad_start_data (IOService *provider)
       (gPadBootLast - gPadBootFirst + 1) != kPadBootBlocks ||
       gStoreGeometry.first != gPadBootLast + 1 ||
       (gStoreGeometry.last - gStoreGeometry.first + 1) != kPadRootBlocks ||
-      gPadDataFirst != gStoreGeometry.last + 1 || gPadDataLast != kPadDataLast ||
+      gPadDataFirst != gStoreGeometry.last + 1 ||
+      (kPadDataLast && gPadDataLast != kPadDataLast) ||
       gPadDataLast < gPadDataFirst || storeMode () != 2 || gStoreRegionBlocks) return false;
   const uint64_t blocks = gPadDataLast - gPadDataFirst + 1;
   if (blocks < kPadMinDataBlocks) return false;
