@@ -10,11 +10,21 @@ import shlex
 import subprocess
 import uuid
 
-from prepare_pad_ufs_gpt import ROOT, PadRecoveryADB, identity, recovery_version, require, snapshot
+from prepare_pad_ufs_gpt import (ARTIFACTS, ROOT, PadRecoveryADB, identity, recovery_version,
+                                 require, snapshot)
 
 
 def read_json(path):
     return json.loads(path.read_text())
+
+
+DEVICE = read_json(ROOT / 'device.json')
+
+
+def device_identity():
+    """This SKU reports an empty ro.serialno, so gate on model plus product device."""
+    return (f'[ "$(getprop ro.product.model):$(getprop ro.product.device)" = '
+            f'"{DEVICE["label"]}:{DEVICE["product_device"]}" ]')
 
 
 def native_boot_digest():
@@ -29,7 +39,8 @@ def verify_device(adb, folder):
     plan = read_json(folder / 'plan.json')
     saved = plan['identity']
     info = identity(adb, recovery_version)
-    require(info['hardware_serial'] == adb.serial and
+    # This SKU reports an empty recovery serial; the ADB transport still binds.
+    require((info['hardware_serial'] or adb.serial) == adb.serial and
             all(info[key] == saved[key] for key in ('hardware_serial', 'raw', 'disk', 'sector', 'total_bytes', 'kernel')),
             'recovery device or kernel differs from the prepared plan')
     current = snapshot(adb, info)
@@ -67,9 +78,12 @@ def verify_device(adb, folder):
     return sizes, f2fs
 
 
-def write_image(adb, image, target, size):
+def write_image(adb, name, image, target, size):
+    # Runs in recovery, where ro.serialno is empty on this SKU and the recovery
+    # model strings differ from Android. The reviewed by-name link and the exact
+    # partition size identify the target instead.
     command = (f'set -e; set -o pipefail; '
-               f'[ "$(getprop ro.serialno)" = {shlex.quote(adb.serial)} ]; '
+               f'[ "$(readlink -f /dev/block/by-name/{name})" = {target} ]; '
                f'[ "$(blockdev --getsize64 {target})" = {size} ]; '
                f'zstd -dc | dd of={target} bs=4M conv=notrunc,fsync')
     with subprocess.Popen(['zstd', '-1', '-T4', '-qc', str(image)], stdout=subprocess.PIPE) as encoder:
@@ -129,23 +143,28 @@ def verified_boot_image(checkpoint, boot_build):
 
 def update_boot(adb, folder, checkpoint=None, boot_build=None):
     """Update the installed Boot partition from the bound Android session."""
+    reviewed = read_json(folder / 'gpt-layout.json')
     require(adb.run('get-state', capture_output=True, text=True).stdout.strip() == 'device'
-            and adb.shell('getprop ro.product.model') == 'OPD2404'
-            and adb.shell('getprop ro.serialno') == adb.serial
+            and adb.shell('getprop ro.product.model') == DEVICE['label']
+            and adb.shell('getprop ro.product.device') == DEVICE['product_device']
             and adb.shell('getprop sys.boot_completed') == '1', 'bound Android is not ready')
-    artifact_dir = ROOT / 'out/ufs-100g'
+    artifact_dir = ARTIFACTS
     installed = read_json(artifact_dir / 'install.json')
     require(installed['complete'] and installed['serial'] == adb.serial, 'the UFS installation is incomplete')
     verify_boot_gpt(adb, folder)
     image, digest, payload = verified_boot_image(checkpoint, boot_build)
-    size = 1 << 30
-    target = '/dev/block/sda15'
-    checks = (f'[ "$(getprop ro.serialno)" = {shlex.quote(adb.serial)} ]; '
+    boot = next(part for part in reviewed['partitions'] if part['name'] == 'unixnu-boot')
+    node = f"sda{boot['index']}"
+    target = '/dev/block/' + node
+    size = (boot['end'] - boot['start'] + 1) * reviewed['sector_bytes']
+    require(size == 1 << 30, 'the reviewed Boot partition is not 1 GiB')
+    start_512 = boot['start'] * reviewed['sector_bytes'] // 512
+    checks = (f'{device_identity()}; '
               f'[ "$(readlink -f /dev/block/by-name/unixnu-boot)" = {target} ]; '
               f'[ "$(blockdev --getsize64 {target})" = {size} ]; '
-              '[ "$(cat /sys/class/block/sda15/start)" = 361142272 ]; '
-              '[ -z "$(ls /sys/class/block/sda15/holders)" ]; '
-              'dev=$(cat /sys/class/block/sda15/dev); '
+              f'[ "$(cat /sys/class/block/{node}/start)" = {start_512} ]; '
+              f'[ -z "$(ls /sys/class/block/{node}/holders)" ]; '
+              f'dev=$(cat /sys/class/block/{node}/dev); '
               '[ -z "$(awk -v dev="$dev" \'$3 == dev { print }\' /proc/self/mountinfo)" ]; ')
     print(f'Updating {target} for the verified OPD2404 Boot payload.', flush=True)
     command = root_command(checks + f'set -o pipefail; gzip -dc | dd of={target} bs=4M conv=notrunc,fsync')
@@ -234,7 +253,7 @@ def main():
     if args.verify_only:
         return
 
-    artifact_dir = ROOT / 'out/ufs-100g'
+    artifact_dir = ARTIFACTS
     receipt = artifact_dir / 'install.json'
     payload = read_json(ROOT / 'evidence/direct-ufs-payload-build.json')
     kernel = read_json(ROOT / 'evidence/direct-ufs-kernel-build.json')
@@ -270,7 +289,7 @@ def main():
         progress['images'][name] = image_record
         save()
         print(f'Writing {image.name} to {target}.', flush=True)
-        write_image(adb, image, target, size)
+        write_image(adb, name, image, target, size)
         print(f'Verifying the {name} readback.', flush=True)
         actual = adb.shell(f'set -o pipefail; dd if={target} bs=4M iflag=count_bytes '
                            f'count={length} status=none | sha256sum').split()[0]
