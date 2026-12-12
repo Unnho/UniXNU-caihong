@@ -15,9 +15,10 @@
     };
 
     // Primary contiguous window. DarwinBoot also lists the free ranges outside it.
+    // 12 GB variant: the high window is 4 GiB (the 16 GB board has 8 GiB).
     memory@a00000000 {
         device_type = "memory";
-        reg = <0xa 0x0 0x2 0x0>;
+        reg = <0xa 0x0 0x1 0x0>;
     };
 };
 
