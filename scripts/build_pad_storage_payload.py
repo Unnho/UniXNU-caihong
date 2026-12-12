@@ -961,10 +961,10 @@ def build_direct(ctx, base, checkpoint, panic_bounds=None, graphics_console=Fals
     if not ctx.config.get("XNU_OWNER_DATA_MOUNT"):
         raise SystemExit("This image-window payload uses an independent Data seed. "
                          "The physical APFS kernel requires native System and Preboot restore artifacts.")
-    data_record = ROOT / "out/ufs-100g/unixnu-data.apfs.json"
+    data_record = ROOT / "out/ufs-70g/unixnu-data.apfs.json"
     data = json.loads(data_record.read_text())
-    if not data["direct_ufs_partition"] or data["image_bytes"] != 82 << 30:
-        raise SystemExit("Direct UFS needs the prepared 82 GiB Data partition")
+    if not data["direct_ufs_partition"] or data["image_bytes"] != 52 << 30:
+        raise SystemExit("Direct UFS needs the prepared 52 GiB Data partition (70 GiB layout)")
     if ctx.config.get("XNU_OWNER_DATA_VOLUME_UUID", "").upper() != data["volume_uuid"]:
         raise SystemExit("The direct UFS kernel and APFS Data UUIDs differ")
     staged_kernel = kernel is None
@@ -1016,8 +1016,11 @@ def build_direct(ctx, base, checkpoint, panic_bounds=None, graphics_console=Fals
     low = min(start for start, size in banks)
     upper_start = min(start for start, size in banks if start >= 1 << 32)
     high = max(start + size for start, size in banks)
-    if high - upper_start != 0x380000000:
-        raise SystemExit("The captured high-bank span differs from the reviewed OPD2404 loader bound")
+    # The upper window starts at 0x880000000 and the last bank starts at
+    # 0xA00000000: 6 GiB of lower high-bank runs plus the declared owned window.
+    expected_high_span = int(ctx.board["payload"]["adt"]["owned_memory_size"], 0) + 0x180000000
+    if high - upper_start != expected_high_span:
+        raise SystemExit("The captured high-bank span differs from the board's owned memory size")
     old_generate = devicetree.generate
     selected = inventory["initial_handoff_bank"]
     initial_base, initial_size = int(selected["base"], 0), int(selected["size"], 0)
@@ -1107,7 +1110,7 @@ def build_direct(ctx, base, checkpoint, panic_bounds=None, graphics_console=Fals
     else:
         image = payload.build(ctx, kernel)
     payload.finish_build(ctx)
-    target = ROOT / "out/ufs-100g" / (f"unixnu-boot-{checkpoint}.fat" if checkpoint else "unixnu-boot.fat")
+    target = ROOT / "out/ufs-70g" / (f"unixnu-boot-{checkpoint}.fat" if checkpoint else "unixnu-boot.fat")
     temporary = target.with_suffix(".pending")
     temporary.unlink(missing_ok=True)
     os.link(image, temporary)
@@ -1559,7 +1562,7 @@ def main():
                 payload_record["base_kernel_sha256"] == expected == payload_record["payload"]["payload_kernel_sha256"] and
                 saved["data_volume_uuid"].upper() == ctx.config["XNU_OWNER_DATA_VOLUME_UUID"].upper() and
                 written["readback_verified"] and written["target"] == "/dev/block/sda15" and
-                written["serial"] == boot["serial"] == "e04f9d16" and
+                written["serial"] == boot["serial"] and
                 written["sha256"] == payload_record["payload"]["payload_sha256"] and
                 boot["kernel_sha256"] == expected and boot.get("desktop_scanout", {}).get("presented_after_unlock") and
                 boot["ram_latest"]["page_bytes"] == 16384 and boot["cpu_latest"]["user_online"] == 8 and not boot["panic"]):
