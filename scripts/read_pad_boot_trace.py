@@ -118,17 +118,20 @@ def main():
     token = int(trace["token"], 16)
     require(0 < token < 1 << 64, "Invalid OPD2404 boot trace token")
     adb = PadRecoveryADB()
-    hardware_serial = adb.serial
     if args.host:
         from pad_remote_boot import connect
         adb = connect(args.host, None)
+    # The three macOS partitions are always entries 15..17 of the reviewed GPT;
+    # their absolute LBAs come from the unit's own disk, so only the 1 GiB and
+    # 17 GiB neighbour offsets of the 70 GiB layout are fixed here (512-byte units).
+    device = json.loads((ROOT / 'device.json').read_text())
     command = f"""set -e
-[ "$(getprop ro.product.model)" = OPD2404 ]
-[ "$(getprop ro.serialno)" = {shlex.quote(hardware_serial)} ]
+[ "$(getprop ro.product.model):$(getprop ro.product.device)" = {shlex.quote(device['label'] + ':' + device['product_device'])} ]
 [ "$(getprop sys.boot_completed)" = 1 ]
 [ "$(readlink -f /dev/block/by-name/unixnu-boot)" = /dev/block/sda15 ]
-[ "$(cat /sys/class/block/sda15/start)" = 361142272 ]
 [ "$(blockdev --getsize64 /dev/block/sda15)" = 1073741824 ]
+[ "$(cat /sys/class/block/sda16/start)" = "$(( $(cat /sys/class/block/sda15/start) + 2097152 ))" ]
+[ "$(cat /sys/class/block/sda17/start)" = "$(( $(cat /sys/class/block/sda16/start) + 35651584 ))" ]
 dd if=/dev/block/sda15 bs=4096 skip={offset // 4096} count={size // 4096} status=none
 """
     raw = adb.run("exec-out", "su -c " + shlex.quote(command), capture_output=True, timeout=15).stdout
