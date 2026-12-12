@@ -93,7 +93,7 @@ def main():
         ctx.board["kernel"]["patch_series"].append("device:patches/xnu/edge-series")
     if opts.direct_ufs:
         os.environ["UNIXNU_PAD_DIRECT_UFS"] = "1"
-        seed = ROOT / "out/ufs-100g/unixnu-data.apfs"
+        seed = ROOT / "out/ufs-70g/unixnu-data.apfs"
         seed_record = json.loads(seed.with_suffix(seed.suffix + ".json").read_text())
     else:
         seed = base / "runtime/data-linux-candidate.dbr"
