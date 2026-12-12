@@ -7,7 +7,7 @@ name = "opd2404"
 soc = "SM8650"
 soc_source = "sm8550"
 os_profile = "macos-27.3-26C5035r"
-description = "OnePlus Pad Pro OPD2404 / OP5D77L1, native 16 KiB macOS port"
+description = "OnePlus Pad 2 OPD2403 / OP5DAAL1, native 16 KiB macOS port"
 kit = "opd2404"
 
 [arch]
@@ -70,8 +70,11 @@ pagesize = 4096
 header_version = 4
 
 [userdata]
+# 256 GB-class upper bound. The real userdata geometry of the target unit is read
+# from the live GPT by scripts/prepare_pad_ufs_gpt.py --generate-plan, and this
+# bound only feeds the image builder's capacity check.
 first_lba = 3769068
-last_lba = 123786234
+last_lba = 62499743
 lba_bytes = 4096
 
 [payload]
@@ -80,34 +83,37 @@ volume = "UNIXNUPAD"
 size_mib = 256
 loader = "firmware"
 title = "UniXNU macOS OPD2404 (16 KiB bring-up)"
-# The 8 GiB compressor reservation leaves VA for KMEM ranges with the full DDR map.
-kernel_args = ["-v", "serial=3", "vc-text=1", "exec-log=1", "smp=1", "armcpu-edge=1", "armcpu-diagnostics=1", "opd2404-page-diag=1", "timebase-hz=19200000", "vm_compression_limit=524288"]
+# The 4 GiB compressor reservation leaves VA for KMEM ranges with this DDR map.
+kernel_args = ["-v", "serial=3", "vc-text=1", "exec-log=1", "smp=1", "armcpu-edge=1", "armcpu-diagnostics=1", "opd2404-page-diag=1", "timebase-hz=19200000", "vm_compression_limit=262144"]
 
 [payload.adt]
 chip_id = "6050"
 unique_chip_id = "required"
-owned_memory_size = "0x200000000"
+owned_memory_size = "0x100000000"
 owned_memory_outside_ranges = 64
 
 [adt.root.string]
-model = "OPD2404"
+# The 12 GB / 256 GB SKU reports OPD2403 / OP5DAAL1; the board (caihong) and the
+# kernel-side "oneplus,opd2404" compatible string are unchanged.
+model = "OPD2403"
 target-type = "caihong"
-target-sub-type = "OP5D77L1"
+target-sub-type = "OP5DAAL1"
 compatible = "oneplus,opd2404"
 manufacturer = "OnePlus"
 
 [adt.product.string]
-product-name = "OnePlus Pad Pro"
-product-description = "OnePlus Pad Pro OPD2404"
-unique-model = "OP5D77L1"
+product-name = "OnePlus Pad 2"
+product-description = "OnePlus Pad 2 OPD2403"
+unique-model = "OP5DAAL1"
 # GopFramebuffer presents one 8-bit SDR mode with sRGB primaries.
 artwork-display-gamut = "sRGB"
 
 [adt.defaults.u32]
 # The board has CPU_ON for all cores. System suspend and its wake path are unimplemented.
 sleep-disabled = 1
-# XNU's macOS vnode sizing formula for the measured 0x3745fc000 usable bytes.
-"kern.maxvnodes" = 227423
+# XNU's macOS vnode sizing formula for the 12 GB variant's measured
+# 0x2745fc000 usable bytes (memory / 64 KiB + 1024).
+"kern.maxvnodes" = 161887
 
 [payload.runtime]
 tool = "scripts/build_pad_boot_runtime.py"
