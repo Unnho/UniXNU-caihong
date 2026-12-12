@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install the OPD2404 desktop over ADB and start it with temporary USB Fastboot."""
+"""Install the macOS desktop over ADB and start it with temporary USB Fastboot."""
 
 import argparse
 import hashlib
@@ -12,13 +12,28 @@ import sys
 import uuid
 
 from install_pad_ufs import ROOT, read_json, require, root_command, verified_boot_image, verify_boot_gpt
-from prepare_pad_ufs_gpt import PadRecoveryADB
+from pad_device_identity import local_serial
+from prepare_pad_ufs_gpt import REVIEWED, PadRecoveryADB
 from run_pad_firmware_probe import FASTBOOT_DISCOVERY_SECONDS, USB, USB_ROUTE, usb_state
 
 DEVICE = read_json(ROOT / 'device.json')
-SERIAL = DEVICE['adb_serial']
-GUID = 'adb-e04f9d16-hvxyF5'
 BASE = '/data/adb/caihong-remote-boot'
+SERIAL = ''
+
+
+def serial():
+    """The bound ADB serial: device.json when set, else the single USB device."""
+    global SERIAL
+    if not SERIAL:
+        SERIAL = local_serial('adb')
+    return SERIAL
+
+
+def bound_identity():
+    # This SKU reports an empty ro.serialno, so the wire identity is the model
+    # plus the product device code that the platform image publishes.
+    return (f'[ "$(getprop ro.product.model):$(getprop ro.product.device)" = '
+            f'"{DEVICE["label"]}:{DEVICE["product_device"]}" ]')
 
 
 def sha(path):
@@ -27,14 +42,14 @@ def sha(path):
 
 
 def bound_usb_route():
-    adb = ['adb', '-s', SERIAL]
-    require(DEVICE['fastboot_serial'] == SERIAL, 'ADB and Fastboot board bindings differ')
-    identity = subprocess.check_output(adb + ['shell', 'getprop ro.product.model; getprop ro.boot.serialno; '
+    adb = ['adb', '-s', serial()]
+    identity = subprocess.check_output(adb + ['shell', 'getprop ro.product.model; getprop ro.product.device; '
                                               'getprop sys.boot_completed'], text=True, timeout=8)
-    require(identity.split() == [DEVICE['label'], SERIAL, '1'], 'bound Android has not completed boot')
+    require(identity.split() == [DEVICE['label'], DEVICE['product_device'], '1'],
+            'bound Android is not this tablet, or it has not completed boot')
     route = subprocess.check_output(adb + ['get-devpath'], text=True, timeout=8).strip().removeprefix('usb:')
-    require(USB_ROUTE.fullmatch(route) and usb_state(USB / route).get('serial') == SERIAL,
-            'the bound OPD2404 is unavailable on a USB data port')
+    require(USB_ROUTE.fullmatch(route) and usb_state(USB / route).get('serial') == serial(),
+            'the bound tablet is unavailable on a USB data port')
     return route
 
 
@@ -44,48 +59,49 @@ def temporary_usb_boot(expected=None):
     require(sha(carrier) == record['firmware_sha256'], 'UEFI carrier differs from its board record')
     route = bound_usb_route()
     tablet = PadRecoveryADB()
-    verify_boot_gpt(tablet, ROOT / 'out/ufs-300g/reviewed')
+    verify_boot_gpt(tablet, REVIEWED)
     if expected:
         with Path(__file__).with_suffix('.sh').open('rb') as helper:
             tablet.run('shell', '-T', bound(f'sh -s -- boot-ready {expected}'), stdin=helper)
-    adb = ['adb', '-s', SERIAL]
+    adb = ['adb', '-s', serial()]
     subprocess.run(adb + ['reboot', 'bootloader'], check=True, timeout=10)
-    fastboot = ['fastboot', '-s', SERIAL]
-    for key, value in [('serialno', SERIAL), ('product', 'pineapple'), ('unlocked', 'yes')]:
+    fastboot = ['fastboot', '-s', serial()]
+    for key, value in [('serialno', serial()), ('product', 'pineapple'), ('unlocked', 'yes')]:
         reply = subprocess.check_output(fastboot + ['getvar', key], text=True, stderr=subprocess.STDOUT,
                                         timeout=FASTBOOT_DISCOVERY_SECONDS if key == 'serialno' else 10)
         require(re.search(rf'(?m)^(?:\(bootloader\)\s*)?{key}:\s*{re.escape(value)}\s*$', reply),
                 f'bound Fastboot {key} differs from the board record')
-    require(usb_state(USB / route).get('serial') == SERIAL, 'Fastboot USB route changed')
+    require(usb_state(USB / route).get('serial') == serial(), 'Fastboot USB route changed')
     result = subprocess.run(fastboot + ['boot', str(carrier)], timeout=60)
-    if result.returncode and usb_state(USB / route).get('serial') == SERIAL:
+    if result.returncode and usb_state(USB / route).get('serial') == serial():
         subprocess.run(fastboot + ['reboot'], check=True, timeout=10)
     result.check_returncode()
 
 
 def bound(command):
-    return root_command(f'[ "$(getprop ro.serialno):$(getprop ro.product.model)" = "{SERIAL}:{DEVICE["label"]}" ]; ' + command)
+    return root_command(bound_identity() + '; ' + command)
 
 
 def connect(host, port):
     ip = ipaddress.IPv4Address(host)
     if not port:
-        service = GUID + '._adb-tls-connect._tcp.local.'
-        reply = subprocess.check_output(['dig', '@' + str(ip), '-p', '5353', service, 'SRV',
-                                         '+short', '+noedns', '+norecurse', '+tries=2', '+time=2'], text=True)
-        fields = reply.strip().split()
-        require(len(fields) == 4 and fields[2].isdecimal(), 'wireless debugging service unavailable; check Android Wi-Fi or specify --port')
-        port = int(fields[2])
+        services = subprocess.check_output(['adb', 'mdns', 'services'], text=True, timeout=15).splitlines()
+        for row in services:
+            fields = row.split()
+            if len(fields) == 3 and fields[1] == '_adb-tls-connect._tcp' and fields[2].startswith(f'{ip}:'):
+                port = int(fields[2].rsplit(':', 1)[1])
+                break
+        require(port, 'wireless debugging service unavailable; check Android Wi-Fi or specify --port')
     require(1 <= port <= 65535, 'invalid ADB port')
     adb = PadRecoveryADB()
     endpoint = f'{ip}:{port}'
     adb.run('connect', endpoint, capture_output=True, timeout=15)
     adb.serial = endpoint
-    identity = adb.shell('getprop ro.serialno; getprop ro.product.model').splitlines()
-    require(identity == [SERIAL, DEVICE['label']], 'wireless endpoint is not the bound tablet')
-    state = adb.shell(bound('getprop persist.adb.wifi.guid; getprop service.adb.tls.port; id -u')).splitlines()
-    require(state == [GUID, str(port), '0'], 'expected the paired OPD2404 TLS transport with root')
-    print(f'Connected to {SERIAL} over Android wireless debugging ({endpoint}).', flush=True)
+    identity = adb.shell('getprop ro.product.model; getprop ro.product.device').splitlines()
+    require(identity == [DEVICE['label'], DEVICE['product_device']], 'wireless endpoint is not this tablet')
+    state = adb.shell(bound('getprop service.adb.tls.port; id -u')).splitlines()
+    require(state == [str(port), '0'], 'expected the paired wireless debugging transport with root')
+    print(f'Connected to {DEVICE["label"]} over Android wireless debugging ({endpoint}).', flush=True)
     return adb
 
 
@@ -103,7 +119,7 @@ def setup_wireless():
 
 
 def run_update(adb, boot_build, launch=False):
-    verify_boot_gpt(adb, ROOT / 'out/ufs-300g/reviewed')
+    verify_boot_gpt(adb, REVIEWED)
     payload, expected, _ = verified_boot_image(None, boot_build)
     stage_name = 'upload-' + uuid.uuid4().hex
     stage = BASE + '/' + stage_name
