@@ -30,10 +30,10 @@ class PortingSurvey(unittest.TestCase):
 
     def test_wrong_hardware_stops_before_collecting_inputs(self):
         with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryFile() as lock, \
-             patch.object(survey, "bound_serial", return_value="tablet123"), \
+             patch.object(survey, "local_serial", return_value="tablet123"), \
              patch.object(survey, "invoke", return_value=subprocess.CompletedProcess([], 0, b"other\n", b"")) as invoke:
             output = Path(directory) / "capture"
-            with self.assertRaisesRegex(RuntimeError, "not the expected"):
+            with self.assertRaisesRegex(RuntimeError, "not an accepted SM8650 tablet"):
                 survey.survey(output, lock)
             self.assertFalse(output.exists())
             self.assertTrue(all(call.args[1][:2] == ["shell", "getprop"]

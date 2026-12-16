@@ -121,15 +121,18 @@ def main():
     if args.host:
         from pad_remote_boot import connect
         adb = connect(args.host, None)
-    # The three macOS partitions are always entries 15..17 of the reviewed GPT;
-    # their absolute LBAs come from the unit's own disk, so only the 1 GiB and
-    # 17 GiB neighbour offsets of the 70 GiB layout are fixed here (512-byte units).
+    hardware_serial = adb.serial
+    # The three macOS partitions are always entries 15..17 of the reviewed 70 GiB
+    # GPT (1 GiB Boot, 17 GiB Root, 52 GiB Data); their absolute LBAs come from
+    # the unit's own disk, so the relative starts and fixed sizes are checked here.
     device = json.loads((ROOT / 'device.json').read_text())
     command = f"""set -e
 [ "$(getprop ro.product.model):$(getprop ro.product.device)" = {shlex.quote(device['label'] + ':' + device['product_device'])} ]
 [ "$(getprop sys.boot_completed)" = 1 ]
 [ "$(readlink -f /dev/block/by-name/unixnu-boot)" = /dev/block/sda15 ]
 [ "$(blockdev --getsize64 /dev/block/sda15)" = 1073741824 ]
+[ "$(blockdev --getsize64 /dev/block/sda16)" = 18253611008 ]
+[ "$(blockdev --getsize64 /dev/block/sda17)" = 55834574848 ]
 [ "$(cat /sys/class/block/sda16/start)" = "$(( $(cat /sys/class/block/sda15/start) + 2097152 ))" ]
 [ "$(cat /sys/class/block/sda17/start)" = "$(( $(cat /sys/class/block/sda16/start) + 35651584 ))" ]
 dd if=/dev/block/sda15 bs=4096 skip={offset // 4096} count={size // 4096} status=none

@@ -20,21 +20,44 @@ Facts read from the target tablet (no root required):
 
 ## Memory (12 GB)
 
-The 16 GB board owns `0x3BF400000` bytes of DRAM, of which `0x3745FC000`
-(13.82 GiB) is usable and `0x200000000` is the high contiguous window. The
-12 GB variant ends the high window 4 GiB earlier (`0xB00000000`), so the last
-contiguous bank is 4 GiB instead of 8 GiB:
+The 16 GB board and the 12 GB variant differ only in the last high DRAM bank
+(`PadRam12`, reported to the ADT as `owned_memory_size`). The high banks start
+at `0x880000000`, and `PadRam12` begins at `0xA00000000`: it is `0x200000000`
+(8 GiB) on 16 GB, so the high window ends at `0xC00000000`, and `0x100000000`
+(4 GiB) when `PAD_RAM_12G` is set, so the 12 GB variant ends the window 4 GiB
+earlier at `0xB00000000`:
 
 * `MemoryMapLib.c`: `PadRam12` is `0x100000000` bytes when `PAD_RAM_12G` is set.
 * `caihong.dsc`: `DEFINE PAD_RAM_12G = 1` (so the same tree still builds the
   16 GB map with `PAD_RAM_12G = 0`).
 * `dts/opd2404.dts`: `memory@a00000000` is `<0xa 0x0 0x1 0x0>`.
-* `board.toml`: `owned_memory_size = "0x100000000"`, `"kern.maxvnodes" = 161887`
-  (`usable / 64 KiB + 1024` for `0x2745FC000`), `vm_compression_limit = 262144`
-  (4 GiB compressor reservation at 16 KiB pages).
+* `board.toml`: `owned_memory_size = "0x100000000"` is this last bank only,
+  `"kern.maxvnodes" = 161887` (`0x2745FC000 / 64 KiB + 1024`), and
+  `vm_compression_limit = 262144` (4 GiB compressor reservation at 16 KiB pages).
 
-`scripts/build_pad_storage_payload.py` now derives the expected high-bank span
-from `owned_memory_size` instead of the hard-coded `0x380000000`.
+Descriptor arithmetic (from `MemoryMapLib.c`, 12 GB build):
+
+| region | bytes | size |
+| --- | --- | --- |
+| lower banks `PadRam00`–`PadRam08` | `0xA020000` | 160.125 MiB |
+| high banks `PadRam09`–`PadRam12` | `0x275600000` | 9.834 GiB |
+| sum of usable `PadRam*` descriptors | `0x27F620000` | 9.990 GiB |
+
+For 16 GB (`PAD_RAM_12G = 0`) the high banks sum to `0x375600000` (13.834 GiB)
+and the descriptor total is `0x37F620000` (13.990 GiB). The `maxvnodes` input
+follows the upstream convention of excluding the `0x1004000` high prefix from
+the high-bank sum: `0x2745FC000 = 0x275600000 - 0x1004000` (the upstream 16 GB
+value `0x3745FC000` is `0x375600000 - 0x1004000` and gives 227423 by the same
+formula). It is the vnode sizing input, not total usable RAM.
+`scripts/build_pad_storage_payload.py` checks the DT high-window span as
+`high_end - 0x880000000 == owned_memory_size + 0x180000000` (the 6 GiB from
+`0x880000000` to `0xA00000000` plus the last bank, i.e. `0x280000000` for
+12 GB) instead of the old hard-coded `0x380000000`.
+
+The Android kernel on this 12 GB unit reports `MemTotal = 11,808,480 kB =
+12,091,883,520 bytes` (11.26 GiB). That is larger than the 12 GB descriptor
+total because Android's `MemTotal` uses different reservation/accounting; it is
+not the UEFI `PadRam*` sum.
 
 ## Storage (70 GiB instead of 300 GiB)
 

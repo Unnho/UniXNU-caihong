@@ -111,8 +111,10 @@ artwork-display-gamut = "sRGB"
 [adt.defaults.u32]
 # The board has CPU_ON for all cores. System suspend and its wake path are unimplemented.
 sleep-disabled = 1
-# XNU's macOS vnode sizing formula for the 12 GB variant's measured
-# 0x2745fc000 usable bytes (memory / 64 KiB + 1024).
+# XNU's macOS vnode sizing formula for the 12 GB layout's high-window usable
+# bytes excluding the 0x1004000 prefix: 0x2745fc000 = 0x275600000 - 0x1004000
+# (memory / 64 KiB + 1024). Descriptor total including lower banks is
+# 0x27f620000; owned_memory_size above is only the last high bank.
 "kern.maxvnodes" = 161887
 
 [payload.runtime]
