@@ -119,8 +119,9 @@ def capture_problem(name, data, output):
 
 
 def survey(output, lock, root_read_only=False):
-    # This SKU publishes no readable ro.serialno, so the binding may be empty
-    # and the single authorized ADB device supplies the transport serial.
+    # The app-context shell reports an empty ro.serialno on this SKU, so the
+    # binding may be empty and a single authorized ADB device supplies the
+    # transport serial.
     serial = local_serial("adb")
     # Check the actual target before reading board inputs; never discover a replacement.
     properties = {}

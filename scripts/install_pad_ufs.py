@@ -22,7 +22,7 @@ DEVICE = read_json(ROOT / 'device.json')
 
 
 def device_identity():
-    """This SKU reports an empty ro.serialno, so gate on model plus product device."""
+    """The app-context shell reports an empty ro.serialno, so gate on model plus product device."""
     return (f'[ "$(getprop ro.product.model):$(getprop ro.product.device)" = '
             f'"{DEVICE["label"]}:{DEVICE["product_device"]}" ]')
 
@@ -39,7 +39,8 @@ def verify_device(adb, folder):
     plan = read_json(folder / 'plan.json')
     saved = plan['identity']
     info = identity(adb, recovery_version)
-    # This SKU reports an empty recovery serial; the ADB transport still binds.
+    # Recovery hardware-serial reporting is not assumed on this SKU; the ADB
+    # transport still binds the target.
     require((info['hardware_serial'] or adb.serial) == adb.serial and
             all(info[key] == saved[key] for key in ('hardware_serial', 'raw', 'disk', 'sector', 'total_bytes', 'kernel')),
             'recovery device or kernel differs from the prepared plan')
@@ -79,9 +80,9 @@ def verify_device(adb, folder):
 
 
 def write_image(adb, name, image, target, size):
-    # Runs in recovery, where ro.serialno is empty on this SKU and the recovery
-    # model strings differ from Android. The reviewed by-name link and the exact
-    # partition size identify the target instead.
+    # Runs in recovery, where the model strings differ from Android. The
+    # reviewed by-name link and the exact partition size identify the target;
+    # recovery hardware-serial reporting is not assumed on this SKU.
     command = (f'set -e; set -o pipefail; '
                f'[ "$(readlink -f /dev/block/by-name/{name})" = {target} ]; '
                f'[ "$(blockdev --getsize64 {target})" = {size} ]; '

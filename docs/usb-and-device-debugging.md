@@ -1,5 +1,8 @@
 # OPD2404 (`caihong`) USB 有线调试与实机排查手册
 
+> [!NOTE]
+> 本文档记录原 16 GB / 512 GB 机型（OPD2404，序列号 `e04f9d16`，300 GiB 布局）的实机排查过程与历史结果。本仓库当前适配目标为 12 GB / 256 GB 的 OPD2403（`OP5DAAL1`）；目标机型的实测身份、内存映射、70 GiB 布局与原厂 `recovery_a` 摘要见 [OPD2403 适配说明](opd2403-variant.md)。本文中的固定序列号、原厂 recovery 摘要 `329fe065…` 与 300 GiB 参数均为原机历史记录，不应直接用于目标机。
+
 本文档汇总在 OnePlus Pad Pro（`OPD2404` / `caihong`，SM8650 / Adreno 750v2）上进行 **USB 有线调试（ADB / Fastboot / UEFI Bulk 日志 / Sahara 复位）**、**UFS 引导轨迹排查** 以及 **macOS 实机 GPU/桌面调试** 的完整工具、命令与踩坑记录，配合 [无线调试手册](wireless-debugging.md) 使用，避免新会话重复踩坑。
 
 ---

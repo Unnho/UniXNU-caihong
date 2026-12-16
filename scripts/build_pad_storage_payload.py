@@ -1016,8 +1016,10 @@ def build_direct(ctx, base, checkpoint, panic_bounds=None, graphics_console=Fals
     low = min(start for start, size in banks)
     upper_start = min(start for start, size in banks if start >= 1 << 32)
     high = max(start + size for start, size in banks)
-    # The upper window starts at 0x880000000 and the last bank starts at
-    # 0xA00000000: 6 GiB of lower high-bank runs plus the declared owned window.
+    # The high physical range starts at 0x880000000; the declared window base
+    # is 0xA00000000 (6 GiB above the first high bank). The last physical bank
+    # starts at 0x980000000 and the owned window is 4 GiB on the 12 GB SKU
+    # (8 GiB on the 16 GB board).
     expected_high_span = int(ctx.board["payload"]["adt"]["owned_memory_size"], 0) + 0x180000000
     if high - upper_start != expected_high_span:
         raise SystemExit("The captured high-bank span differs from the board's owned memory size")

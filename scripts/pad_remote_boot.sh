@@ -9,7 +9,7 @@ misc=/dev/block/sda3
 boot=/dev/block/sda15
 rootpart=/dev/block/sda16
 datapart=/dev/block/sda17
-stock=329fe065b099d1072c8425e572699f3fba6c2fca26c29bbf8a0753808646ee66
+stock=b33d52133b5bb388cbc088be410dfaf8f3945345f40ce06cc0512d873264358f
 fail() { echo "caihong: $*" >&2; exit 1; }
 digest() { sha256sum "$1" | cut -d ' ' -f 1; }
 verified() { [ "$(digest "$1")" = "$2" ] || fail "SHA-256 mismatch on $1"; }

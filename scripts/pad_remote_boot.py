@@ -30,8 +30,9 @@ def serial():
 
 
 def bound_identity():
-    # This SKU reports an empty ro.serialno, so the wire identity is the model
-    # plus the product device code that the platform image publishes.
+    # The app-context shell reports an empty ro.serialno on this SKU, so the
+    # wire identity is the model plus the product device code the platform
+    # image publishes.
     return (f'[ "$(getprop ro.product.model):$(getprop ro.product.device)" = '
             f'"{DEVICE["label"]}:{DEVICE["product_device"]}" ]')
 

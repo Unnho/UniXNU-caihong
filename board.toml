@@ -111,11 +111,12 @@ artwork-display-gamut = "sRGB"
 [adt.defaults.u32]
 # The board has CPU_ON for all cores. System suspend and its wake path are unimplemented.
 sleep-disabled = 1
-# XNU's macOS vnode sizing formula for the 12 GB layout's high-window usable
-# bytes excluding the 0x1004000 prefix: 0x2745fc000 = 0x275600000 - 0x1004000
+# XNU's macOS vnode sizing formula for the live 12 GB high-bank sum excluding
+# the 0x1004000 prefix: 0x2767fc000 = 0x277800000 - 0x1004000
 # (memory / 64 KiB + 1024). Descriptor total including lower banks is
-# 0x27f620000; owned_memory_size above is only the last high bank.
-"kern.maxvnodes" = 161887
+# 0x281820000. owned_memory_size above is the DarwinBoot window/span input,
+# not the size of the last physical high bank.
+"kern.maxvnodes" = 162431
 
 [payload.runtime]
 tool = "scripts/build_pad_boot_runtime.py"

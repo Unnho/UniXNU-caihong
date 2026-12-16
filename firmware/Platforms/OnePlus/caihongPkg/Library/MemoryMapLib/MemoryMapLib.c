@@ -76,14 +76,18 @@ gMemoryDescriptor[] = {
   {"PadRam06",           0x0D7C00000, 0x000400000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
   {"PadRam07",           0x0FC800000, 0x003000000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
   {"PadRam08",           0x0FFE00000, 0x000200000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
+#if defined(PAD_RAM_12G) && PAD_RAM_12G
+  // 12 GB variant: these four high banks are the live OPD2403 DT entries
+  // (no reserved-memory or firmware regions exist above 4 GiB on this SKU).
+  {"PadRam09",           0x880000000, 0x02F900000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
+  {"PadRam10",           0x8B0000000, 0x007F00000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
+  {"PadRam11",           0x8C0000000, 0x0C0000000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
+  {"PadRam12",           0x980000000, 0x180000000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
+#else
+  // Original 16 GB board map, unchanged.
   {"PadRam09",           0x880000000, 0x02F700000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
   {"PadRam10",           0x8B0000000, 0x005F00000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
   {"PadRam11",           0x8C0000000, 0x140000000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
-#if defined(PAD_RAM_12G) && PAD_RAM_12G
-  // 12 GB variant: the high DRAM window ends at 0xB00000000, so the last
-  // contiguous bank is 4 GiB instead of the 16 GB board's 8 GiB.
-  {"PadRam12",           0xA00000000, 0x100000000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
-#else
   {"PadRam12",           0xA00000000, 0x200000000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
 #endif
 #endif

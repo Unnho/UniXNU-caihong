@@ -38,7 +38,7 @@ index 2f056e7..ac243d5 100644
      require(twrp and adb.shell('getprop sys.boot_completed') != '1', 'boot a compatible TWRP recovery first')
      serial = adb.shell('getprop ro.serialno') or adb.shell('getprop ro.boot.serialno')
 -    require(serial, 'recovery did not report a hardware serial')
-+    # The 12 GB / 256 GB SKU reports no recovery serial. The pinned recovery
++    # The 12 GB / 256 GB SKU may report no recovery serial. The pinned recovery
 +    # build, the exact disk size and the byte-identical GPT still bind the unit.
 +    serial = serial or ''
      raw = block_path(adb.shell('readlink -f /dev/block/by-name/userdata'))
