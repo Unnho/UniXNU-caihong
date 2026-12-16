@@ -2,6 +2,9 @@
 // The GPU ABI permits a 4 KiB subrange of a 16 KiB CPU page. Pinning keeps
 // these physical pages stable until the caller completes the descriptor.
 #include "ArmSmmu4K.h"
+#include "PadDpuUbwc.h"
+#include <IOKit/IOLocks.h>
+#include <IOKit/IOMemoryDescriptor.h>
 #include <kern/thread_call.h>
 #include <machine/machine_routines.h>
 extern "C" int get_preemption_level(void);
@@ -15,6 +18,7 @@ uint32_t opd2404_import_read_snoops;
 uint32_t opd2404_import_rw_pin_snoops;
 uint64_t opd2404_snooped_imports[3];
 uint64_t opd2404_read_clean_bytes[2];
+uint64_t opd2404_private_noncoh[2];
 extern volatile uint32_t native_adreno_io_coherent, native_adreno_owned_coherent;
 }
 
@@ -250,6 +254,184 @@ extern "C" bool opd2404_consume_gpu_cleaned_import(uint64_t physical, size_t byt
     return matched;
 }
 
+namespace {
+IOLock *padUbwcLock;
+pad_dpu::UbwcEntry padUbwcSurfaces[64];
+
+IOLock *padEnsureUbwcLock()
+{
+    IOLock *l = __atomic_load_n(&padUbwcLock, __ATOMIC_ACQUIRE);
+    if (l) return l;
+    IOLock *fresh = IOLockAlloc();
+    if (!fresh) return nullptr;
+    IOLock *empty = nullptr;
+    if (!__atomic_compare_exchange_n(&padUbwcLock, &empty, fresh, false, __ATOMIC_RELEASE, __ATOMIC_ACQUIRE)) {
+        IOLockFree(fresh);
+        return empty;
+    }
+    return fresh;
+}
+
+bool padStoreUbwcEntry(uint64_t physical, IOMemoryDescriptor *compDesc, uint32_t totalBytes,
+    uint32_t pixelOffset, uint32_t pixelPitch, uint32_t flagPitch)
+{
+    IOLock *l = padEnsureUbwcLock();
+    if (!l) return false;
+    if (compDesc) {
+        if (compDesc->getLength()<totalBytes || compDesc->getLength()>(32ull<<20)) return false;
+        compDesc->retain();
+        if (compDesc->prepare() != kIOReturnSuccess) {
+            compDesc->release();
+            return false;
+        }
+    }
+    IOLockLock(l);
+    const auto status=pad_dpu::registerUbwc(padUbwcSurfaces,
+        {physical,compDesc,totalBytes,pixelOffset,pixelPitch,flagPitch,1});
+    IOLockUnlock(l);
+    if (compDesc && status!=pad_dpu::Registration::Added) {
+        compDesc->complete();
+        compDesc->release();
+    }
+    return status!=pad_dpu::Registration::Rejected;
+}
+}
+
+extern "C" bool opd2404_note_ubwc_surface(uint64_t physical, uint32_t totalBytes,
+    uint32_t pixelOffset, uint32_t pixelPitch, uint32_t flagPitch)
+{
+    return padStoreUbwcEntry(physical, nullptr, totalBytes, pixelOffset, pixelPitch, flagPitch);
+}
+
+extern "C" bool opd2404_note_ubwc_companion(uint64_t iosPhysical, IOMemoryDescriptor *compDesc,
+    uint32_t totalBytes, uint32_t pixelOffset, uint32_t pixelPitch, uint32_t flagPitch)
+{
+    return compDesc && padStoreUbwcEntry(iosPhysical, compDesc, totalBytes, pixelOffset, pixelPitch, flagPitch);
+}
+
+extern "C" void opd2404_clear_ubwc_surface(uint64_t physical)
+{
+    if (!physical) return;
+    IOLock *l = __atomic_load_n(&padUbwcLock, __ATOMIC_ACQUIRE);
+    if (!l) return;
+    IOLockLock(l);
+    pad_dpu::releaseDirect(padUbwcSurfaces,physical);
+    IOLockUnlock(l);
+}
+
+extern "C" void opd2404_clear_ubwc_by_companion(IOMemoryDescriptor *compDesc)
+{
+    if (!compDesc) return;
+    IOLock *l = __atomic_load_n(&padUbwcLock, __ATOMIC_ACQUIRE);
+    if (!l) return;
+    bool found=false;
+    IOLockLock(l);
+    for (auto &entry : padUbwcSurfaces) {
+        if (entry.compDesc == compDesc) {
+            found=true;
+            entry = {};
+            break;
+        }
+    }
+    IOLockUnlock(l);
+    if (found) {
+        compDesc->complete();
+        compDesc->release();
+    }
+}
+
+extern "C" bool opd2404_query_ubwc_surface(uint64_t physical, uint32_t *outTotalBytes,
+    uint32_t *outPixelOffset, uint32_t *outPixelPitch, uint32_t *outFlagPitch)
+{
+    if (!physical) return false;
+    IOLock *l = __atomic_load_n(&padUbwcLock, __ATOMIC_ACQUIRE);
+    if (!l) return false;
+    bool found = false;
+    IOLockLock(l);
+    for (const auto &entry : padUbwcSurfaces) {
+        if (entry.physical == physical) {
+            if (outTotalBytes) *outTotalBytes = entry.totalBytes;
+            if (outPixelOffset) *outPixelOffset = entry.pixelOffset;
+            if (outPixelPitch) *outPixelPitch = entry.pixelPitch;
+            if (outFlagPitch) *outFlagPitch = entry.flagPitch;
+            found = true;
+            break;
+        }
+    }
+    IOLockUnlock(l);
+    return found;
+}
+
+extern "C" bool opd2404_retain_ubwc_companion(uint64_t iosPhysical, IOMemoryDescriptor **outCompDesc,
+    uint32_t *outTotalBytes, uint32_t *outPixelOffset, uint32_t *outPixelPitch, uint32_t *outFlagPitch)
+{
+    if (outCompDesc) *outCompDesc = nullptr;
+    if (!iosPhysical) return false;
+    IOLock *l = __atomic_load_n(&padUbwcLock, __ATOMIC_ACQUIRE);
+    if (!l) return false;
+    bool found = false;
+    IOLockLock(l);
+    for (const auto &entry : padUbwcSurfaces) {
+        if (entry.physical == iosPhysical) {
+            if (entry.compDesc) {
+                entry.compDesc->retain();
+                if (entry.compDesc->prepare() != kIOReturnSuccess) {
+                    entry.compDesc->release();
+                    break;
+                }
+                if (outCompDesc) *outCompDesc = entry.compDesc;
+                else { entry.compDesc->complete(); entry.compDesc->release(); }
+            }
+            if (outTotalBytes) *outTotalBytes = entry.totalBytes;
+            if (outPixelOffset) *outPixelOffset = entry.pixelOffset;
+            if (outPixelPitch) *outPixelPitch = entry.pixelPitch;
+            if (outFlagPitch) *outFlagPitch = entry.flagPitch;
+            found = true;
+            break;
+        }
+    }
+    IOLockUnlock(l);
+    return found;
+}
+
+extern "C" bool opd2404_ubwc_companion_matches(uint64_t iosPhysical, const IOMemoryDescriptor *compDesc, bool curActive)
+{
+    if (!iosPhysical) return !curActive;
+    IOLock *l = __atomic_load_n(&padUbwcLock, __ATOMIC_ACQUIRE);
+    if (!l) return !curActive;
+    bool found = false;
+    const IOMemoryDescriptor *cur = nullptr;
+    IOLockLock(l);
+    for (const auto &entry : padUbwcSurfaces) {
+        if (entry.physical == iosPhysical) {
+            found = true;
+            cur = entry.compDesc;
+            break;
+        }
+    }
+    IOLockUnlock(l);
+    return (found == curActive) && (!found || cur == compDesc);
+}
+
+namespace {
+uint64_t padDpuScanoutSlotPa[8];
+}
+
+extern "C" void opd2404_set_dpu_scanout_slot(unsigned slot, uint64_t physical)
+{
+    if (slot < 8u) __atomic_store_n(&padDpuScanoutSlotPa[slot], physical, __ATOMIC_RELEASE);
+}
+
+extern "C" bool opd2404_is_dpu_scanout_surface(uint64_t physical)
+{
+    if (!physical) return false;
+    for (unsigned i = 0; i < 8u; ++i) {
+        if (__atomic_load_n(&padDpuScanoutSlotPa[i], __ATOMIC_ACQUIRE) == physical)
+            return true;
+    }
+    return false;
+}
+
 IOReturn padMaintainGpuRanges(const NativeAdrenoPhysicalSpan *spans, size_t count, size_t offset,
                               size_t bytes, NativeAdrenoCacheOperation op, bool submitRead)
 {
@@ -288,4 +470,16 @@ IOReturn padMaintainGpuRanges(const NativeAdrenoPhysicalSpan *spans, size_t coun
     __atomic_fetch_add(&opd2404_cache_ranges[2], counts.batches, __ATOMIC_RELAXED);
     __atomic_fetch_add(&opd2404_cache_ranges[3], mach_absolute_time() - began, __ATOMIC_RELAXED);
     return kIOReturnSuccess;
+}
+
+bool padCleanInvalidatePrivatePoolBo(const NativeAdrenoMemory *memory)
+{
+    if (!memory || memory->imported() || !memory->poolGrant() || !memory->spanCount() || !memory->bytes())
+        return false;
+    if (padMaintainGpuRanges(memory->spans(), memory->spanCount(), 0, memory->bytes(),
+                             NativeAdrenoCleanInvalidate, false) != kIOReturnSuccess)
+        return false;
+    __atomic_fetch_add(&opd2404_private_noncoh[0], 1, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&opd2404_private_noncoh[1], memory->bytes(), __ATOMIC_RELAXED);
+    return true;
 }

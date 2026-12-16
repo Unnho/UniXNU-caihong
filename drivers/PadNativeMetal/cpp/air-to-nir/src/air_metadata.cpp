@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-2-Clause-Patent
 #include "air_to_nir/bitcode_reader.hpp"
 
 #include <cstring>
@@ -164,6 +164,13 @@ AirArgMeta parse_arg_node(const AirModule &mod, const AirMetadata &node) {
             if (i < node.operands.size()) {
                 arg.array_type_info_md_id = node.operands[i++];
             }
+        } else if (key == "air.imageblock") {
+            arg.kind = AirArgKind::Imageblock;
+        } else if (key == "air.imageblock_data_size") {
+            if (i < node.operands.size() && md_is_uint(mod, node.operands[i], v)) {
+                arg.type_size = v <= 32768 ? static_cast<uint32_t>(v) : 0u;
+                ++i;
+            }
         } else if (key == "air.texture") {
             arg.kind = AirArgKind::Texture;
         } else if (key == "air.sampler") {
@@ -234,6 +241,14 @@ AirArgMeta parse_arg_node(const AirModule &mod, const AirMetadata &node) {
             arg.kind = AirArgKind::ThreadsPerSimdgroup;
         } else if (key == "air.simdgroups_per_threadgroup") {
             arg.kind = AirArgKind::SimdgroupsPerThreadgroup;
+        } else if (key == "air.thread_index_in_quadgroup") {
+            arg.kind = AirArgKind::ThreadIndexInQuadgroup;
+        } else if (key == "air.quadgroup_index_in_threadgroup") {
+            arg.kind = AirArgKind::QuadgroupIndexInThreadgroup;
+        } else if (key == "air.threads_per_quadgroup") {
+            arg.kind = AirArgKind::ThreadsPerQuadgroup;
+        } else if (key == "air.quadgroups_per_threadgroup") {
+            arg.kind = AirArgKind::QuadgroupsPerThreadgroup;
         } else if (key == "air.threads_per_grid") {
             arg.kind = AirArgKind::GridSize;
         } else if (key == "air.render_target_array_index") {

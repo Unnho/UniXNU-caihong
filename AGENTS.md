@@ -85,14 +85,50 @@ The active goal requires the actual macOS desktop on this tablet with native
 
 ## GPU change acceptance gate
 
-All future changes touching `drivers/PadNativeMetal/`, `package/PadA750*`,
-`package/PadDpu*`, or GPU/display/memory-coherence paths MUST pass the full
-on-device macOS acceptance checklist documented in
-`docs/gpu-acceptance-criteria.md` (desktop/Finder/Safari/Mission Control
+**Trigger rule (user-explicit only):** Do NOT automatically run the on-device
+acceptance test suite after code changes or builds. Run acceptance tests ONLY
+when the user explicitly instructs you to run them.
+
+When the user explicitly requests acceptance testing for changes touching
+`drivers/PadNativeMetal/`, `package/PadA750*`, `package/PadDpu*`, or
+GPU/display/memory-coherence paths, run the full on-device macOS acceptance
+checklist documented in `docs/gpu-acceptance-criteria.md` (desktop/Finder/Safari/Mission Control
 visual check before and after compute load, Cyberpunk 2077 `-benchmark` +
-gameplay screenshots, Geekbench 6.7.1 Metal 8/8 & CPU 16/16, `llama-bench`
+gameplay screenshots, 3DMark Steel Nomad Light & Wild Life Extreme + gameplay
+screenshots, Geekbench 6.7.1 Metal 8/8 & CPU 16/16, `llama-bench`
 Metal `fa=0`/`fa=1` & CPU, 7-Zip 1T/8T & kernel runtime sysctls, with
 `hw.opd2404_gpu_fault_reset == 0` and zero WindowServer CB completion errors).
+
+## Build version numbering policy
+
+Always use a single monotonically incrementing `vXXX` numeric version series
+(e.g. `v227`, `v228`, `v229`, ...) for all staged builds, verification
+directories, logs, and screenshots (`out/power-caihong/vXXX`,
+`out/vXXX-verify/`). Never reset numbering or create parallel sub-series such as
+`full-adapt-v*`. The latest full 6-item acceptance-verified build is `v415`
+(`v406` diagnostic + `v407`..`v409` Metal submit/lock & DCVS yield +
+`v410`..`v413` GPU UBO staging, fused/unlocked prepare, `-O3` PM4, and
+fixed-priority `48R` submit executor + `v414` selective upstream `NativeMetal`
+PR #73 Batch 1+2 port + `v415` full dual-chip A740/A750 upstream PR alignment &
+PR #72/`BSD-2-Clause-Patent` + PR #73 parity synced byte-for-byte back to
+`drivers/PadNativeMetal/`), and the latest staged/verified build is `v423`
+(`v416`..`v417` monotonic PMU RTC `ERANGE` kernel + GPU-timeline lazy `MTLHeap` `UBWC_4`
+flag/pixel initialization & A750 partial-rect `BLIT_EVENT_CLEAR` alignment fix,
+eliminating Finder focus-transition `NSScrollEdgeEffect`/sidebar UBWC corruption
+to 0/234 frames; `v418`..`v420` 120 Hz desktop animation root fixes: `PadA750Dcvs.inc`
+`highRateAnim` boost/IFPC pause, `PadCpuFreq.cpp` 1st-tick instantaneous P/Prime
+boost, `nm_v2_resource_alloc_in_heap` `heap_root_idle` fast-path + batched
+`view_root_mirror` cleanup, and zero-race `WindowServer` `commit`/`commitAndWaitUntilSubmitted`
+offload to PRI 79R `_rtSubmitExecutor` synchronized at `CAWindowServerDisplay`
+`finishExternalUpdate:withFlags:debugInfo:`; `v421`..`v423` window zoom/fullscreen
+fixes: route `< 32K px` single-mip and multi-mip `MTLHeap` color RTs to `TILE6_3`
+eliminating 30+ per-CB `BLIT_FILL 4096x0` passes & WFI barriers (`blit 0.34->0.03 ms`,
+commit CPU `-38%`), fix `PadA750Dcvs.inc` `366 MHz` L3 lock (`uiHeavyAnim` `720-903 MHz`)
+and cold-wake from `231 MHz` idle (`level <= 2` `submitWake` -> `578 MHz` + IFPC pause
+within 50 us, cutting Zoom `GPU >8ms 15->2`, Smooth Resize `UntilFence 2->0`, and lifting
+MC to `81.4%` 120 Hz), widen `wsInExtUpdate` safety timeout to `150 ms`, and keep P-core
+clusters warm during `uiDeadlineBoost`).
+The next build MUST be `v424`.
 
 ## Git / GitHub policy
 

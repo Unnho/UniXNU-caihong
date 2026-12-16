@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-2-Clause-Patent
 #pragma once
 
 #include "air_to_nir/air_module.hpp"
@@ -49,6 +49,7 @@ struct LoweringOptions {
     bool fs_desc_set_1 = false;
     bool single_sample = false;
     bool tier2_argbuf = false;
+    bool binning_pass = false;
     bool capture_nir = false;
     bool capture_disasm = false;
     uint32_t raster_sample_count = 1u;

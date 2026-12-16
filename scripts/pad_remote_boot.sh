@@ -52,11 +52,10 @@ case "$1" in
     reboot)
         [ -f armed ] && [ "$(cat armed)" = "$2" ] || fail 'launch receipt has changed'
         dd if="$misc" bs=2048 count=1 status=none | cmp - bcb.once
-        # Clear Qualcomm DLOAD/ramdump cookies so any hardware watchdog bite
-        # or warm reset cleanly reboots to Android instead of black-screening.
-        echo 0 > /sys/module/qcom_dload_mode/parameters/download_mode 2>/dev/null || true
+        # Clear Qualcomm DLOAD/ramdump destination (note: do NOT write to
+        # /sys/module/qcom_dload_mode/parameters/download_mode as Qualcomm's
+        # param_set_download_mode ignores 0 and calls msm_enable_dump_mode(true)!).
         echo 0 > /sys/kernel/dload/emmc_dload 2>/dev/null || true
-        echo none > /sys/kernel/dload/dload_mode 2>/dev/null || true
         setprop sys.powerctl reboot,recovery
         exit 0 ;;
     restore) restore; exit 0 ;;

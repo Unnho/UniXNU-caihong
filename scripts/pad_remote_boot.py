@@ -134,6 +134,8 @@ def run_update(adb, boot_build, launch=False):
     try:
         with helper.open('rb') as src:
             upload(adb, stage + '/launcher.sh', src)
+        with helper.open('rb') as src:
+            upload(adb, BASE + '/launcher.sh', src)
         print('Uploading the macOS Boot image over ADB.', flush=True)
         with subprocess.Popen(['gzip', '-1c', str(payload)], stdout=subprocess.PIPE) as gz:
             try:
